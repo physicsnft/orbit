@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Orbit · Direct flight explorer</title>
+<link rel="stylesheet" href="style.css">
+<body>
+<header><svg width="43" height="43" viewBox="0 0 44 44" fill="none" stroke="#52ecd3" stroke-width="2.6"><circle cx="21" cy="23" r="15"/><path d="M7 23C-11 46 27 24 35 12" stroke="#080f1c" stroke-width="6"/><path d="M7 23C-11 46 27 24 35 12"/><path fill="#52ecd3" stroke="none" d="M42 2 36 19l-3-8-9-3z"/></svg>Orbit<span>Direct flight explorer</span><button id="info" data-icon="info">About the data</button></header>
+<main>
+<section id="map"><canvas aria-label="Interactive flight globe. Drag to rotate and scroll to zoom. Use arrow keys to rotate." tabindex="0"></canvas>
+<div id="preview" hidden></div><div class="controls"><button data-icon="plus" title="Zoom in"></button><button data-icon="minus" title="Zoom out"></button><button data-icon="target" title="Reset globe"></button><button data-icon="expand" title="Toggle full view"></button></div>
+<div id="legend"><i></i>Departure<i></i>Destination</div></section>
+<aside>
+<div class="top">
+<h1><span data-icon="plane"></span>Departures<button id="clear">Clear all</button></h1>
+<div id="origins"></div>
+<div class="search"><span data-icon="search"></span><input id="query" placeholder="Add city or airport" aria-label="Add city or airport" autocomplete="off"><div id="options" hidden></div></div>
+</div>
+<div class="head"><h2 id="heading">Shared destinations</h2><b id="count" aria-live="polite"></b><button title="Search destinations" data-icon="search" id="find"></button><button id="sort" title="Reverse alphabetical order" data-icon="sort"></button></div>
+<input hidden id="filter" placeholder="Filter by city, airport or country" aria-label="Filter destinations">
+<div id="list"></div></aside></main>
+<dialog><button data-icon="close" title="Close"></button><h2>About the data</h2><p>Orbit shows nonstop flights to the same arrival airport from every selected departure. Airports in the same city count separately.</p><p id="date"></p><p>Includes scheduled routes operating now or starting later. Seasonal services between seasons may be missing. Flights may run on different days. Check dates with the airline before booking.</p><p>Adapted from WhatFliesWhere’s <a href="https://whatflieswhere.com/data/routes">routes</a> and <a href="https://whatflieswhere.com/data">airports</a> under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Distances are great-circle estimates. Geography by Natural Earth.</p></dialog>
+<script src="d3.js"></script><script src="topo.js"></script><dialog id="details" aria-labelledby="destName"></dialog><script src="app.js"></script></body></html>

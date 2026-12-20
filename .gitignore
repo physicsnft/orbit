@@ -1,0 +1,14 @@
+# Separate private Sites checkout and local workspace metadata
+/orbit/
+/.agents/
+/.aws/
+/.codex/
+.env
+.env.*
+__pycache__/
+.venv/
+.DS_Store
+/Orbit.html
+/public/details.js
+
+/Orbit-source.zip

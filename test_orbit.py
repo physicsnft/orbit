@@ -1,0 +1,26 @@
+import io
+import json
+from unittest import TestCase
+from unittest.mock import patch
+import start
+
+
+class OrbitTest(TestCase):
+    def test_graph(self):
+        graph = json.loads((start.PUBLIC / 'data.json').read_text())['airports']
+        self.assertGreater(len(graph), 2000)
+        for airport in graph.values():
+            self.assertTrue(graph.keys() >= airport['to'].keys())
+        self.assertTrue(graph['VIE']['to'].keys() & graph['JFK']['to'].keys())
+
+    def test_lookup(self):
+        flight = dict(departure={'iata':'VIE','scheduled':'2026-12-20T12:20:00+01:00'},
+                      arrival={'iata':'ARN'}, flight={'iata':'OS965'},
+                      airline={'name':'Austrian'}, flight_status='scheduled')
+        unrelated = dict(flight, arrival={'iata':'JFK'})
+        body = json.dumps({'data':[flight, unrelated]}).encode()
+        with patch('start.urlopen', return_value=io.BytesIO(body)) as request:
+            rows = start.current_flights('VIE', 'ARN', 'test-only')
+        self.assertIn('dep_iata=VIE&arr_iata=ARN', request.call_args.args[0].full_url)
+        self.assertEqual([row['number'] for row in rows], ['OS965'])
+        self.assertNotIn('test-only', json.dumps(rows))
