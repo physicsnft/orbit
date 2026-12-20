@@ -15,7 +15,7 @@ app = (src/'app.js').read_text().replace("Promise.all(['data','world'].map(x=>d3
 app = 'const offlineFlags='+json.dumps(icons)+';\n'+app.replace("flags/'+a.cc.toLowerCase()+'.svg","'+offlineFlags[a.cc]+'")
 assert 'd3.json(' not in app and 'flags/' not in app
 html = html.replace('<script src="app.js">','<script src="details.js"></script><script src="app.js">')
-for name in ['d3.js','topo.js','details.js','app.js']:
+for name in ['d3.js','topo.js','week.js','details.js','app.js']:
     js = app if name=='app.js' else ((src/name).read_text() if (src/name).exists() else '')
     assert '</script' not in js.lower()
     html = html.replace(f'<script src="{name}"></script>', '<script>\n'+js+'\n</script>')

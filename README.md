@@ -4,6 +4,14 @@ Find airports that everyone in a group can reach nonstop. Choose one or more dep
 
 Drag the globe to rotate it, scroll to zoom, and hover over a marker or result to see the city and airport name. Click or tap a destination to compare carriers, scheduled local times, operating days and aircraft where available. A **+1** arrival lands the next day.
 
+## Compare departure days
+
+Open a destination to compare one column per departure airport. Select **Tue** to see every listed Tuesday flight in each column. **All Days** restores the full schedules. On smaller screens, scroll horizontally to compare more airports.
+
+- **3/3** means all three airports have a listed departure on at least one common calendar date for that weekday. **2/3** means at most two do. **?** means incomplete data.
+- Orbit uses the local departure day at each airport. Overnight arrivals can fall on a different day.
+- The first overlap is calculated from today using the recurring patterns and published seasonal limits. A weekday filter still shows flights from other seasons and flags any outside that first date. Holiday exceptions, cancellations and seat availability are not verified.
+
 ## Run locally
 
 Use Python 3.10 or later and a current browser. No packages, account, API key, or build step are required.
@@ -60,6 +68,8 @@ Run `python3 build_offline.py` to create `Orbit.html` in the project folder. Dou
 - `refresh.py` updates airport and route data.
 - `build_offline.py` packages the app into one file.
 - `test_orbit.py` runs offline checks with `python3 -m unittest`.
+
+If Node.js is installed, run `node test_week.js` to check weekday matching and seasonal overlap. Node.js is optional for running Orbit.
 
 The private hosted checkout, generated HTML, and optional personal timetable snapshot (`public/details.js`) are excluded by `.gitignore`. The repository runs without them. Keep these exclusions when publishing to GitHub. To share the source, publish the repository root, including the Python scripts and `public/`.
 

@@ -174,47 +174,67 @@ async function page(url){
  return doc
 }
 const read=(el,selector)=>el.querySelector(selector)?.textContent.trim()||''
-function renderFlights(box,flights,stamp){
- box.replaceChildren()
- const fold=add(box,'details','')
- add(fold,'summary','Local flight times · '+flights.length+' schedule '+(flights.length===1?'entry':'entries'))
- if(stamp)add(fold,'small',stamp)
- for(const [airline,times,days,equipment,season] of flights){
-  const line=add(fold,'div','')
-  line.className='flight'
-  add(line,'strong',times+' · '+airline)
-  add(line,'small',[days,equipment,season].filter(Boolean).join(' · '))
- }
-}
-async function timetable(o,k,box,url){
- const pair=o+'-'+k
- const saved=typeof savedFlights!=='undefined'&&savedFlights[pair]
- if(saved)renderFlights(box,saved,'Saved December 2026')
- else add(box,'small','Checking scheduled flights…')
+async function loadRoute(route,update){
+ const {o,k,url}=route
  try{
   const doc=await page(url)
-  const flights=[...doc.querySelectorAll('.flight')].map(f=>['.who a','.times','.dy','small','.tag2'].map(sel=>read(f,sel))).filter(f=>f[0]&&f[1])
-  if(!flights.length)throw Error()
-  if(!box.querySelector('details[open]'))renderFlights(box,flights,read(doc,'.updated'))
-  if(typeof summaries==='undefined'||!summaries[o]?.[k])box.prepend(add(document.createDocumentFragment(),'p',[...new Set(flights.map(f=>f[0]))].join(' · ')))
+  const rows=[...doc.querySelectorAll('.flight')].map(f=>['.who a','.times','.dy','small','.tag2'].map(sel=>read(f,sel))).filter(f=>f[0]&&f[1])
+  if(!rows.length)throw Error('No schedule')
+  route.flights=rows.map(Week.flight)
+  route.stamp=read(doc,'.updated')||'WhatFliesWhere'
  }catch{
-  if(saved)return
-  if(typeof summaries==='undefined'||!summaries[o]?.[k]){
+  if(!route.flights.length&&!route.info){
    try{
     const doc=await page('https://whatflieswhere.com/from/'+o.toLowerCase())
     const cell=[...doc.querySelectorAll('a.cell')].find(x=>read(x,'.code')===k&&!/stops in|Last flew/.test(x.textContent))
-    const carriers=cell&&[...cell.querySelectorAll('.logo[title]')].map(x=>x.title)
-    if(carriers?.length){
-     box.replaceChildren()
-     add(box,'p',carriers.join(' · '))
-     add(box,'small',[read(cell,'.mt').split(' · ')[1],cell.querySelector('.when')?.title,read(cell,'.tag2')].filter(Boolean).join(' · '))
-     return
-    }
-   }catch{}
+    if(cell)route.info=[[...cell.querySelectorAll('.logo[title]')].map(x=>x.title),read(cell,'.mt').split(' · ')[1],cell.querySelector('.when')?.title,read(cell,'.tag2')]
+   }catch{} // Keep the route links when the provider is unavailable.
   }
-  box.textContent=''
-  add(box,'small','Detailed times unavailable here. Check the route links online.')
+ }finally{
+  route.loading=false
+  update()
  }
+}
+function drawColumn(route,day,overlap){
+ const {flights,body,count,info,stamp,loading}=route
+ if(route.samples)route.samples.hidden=day!==-1
+ const shown=flights.filter(f=>day===-1||f.days?.includes(day))
+ body.replaceChildren()
+ const unknown=flights.filter(f=>!f.days).length
+ count.textContent=flights.length?shown.length+' listed · '+(day<0?'All days':Week.full[day]):loading?'Loading…':'Days unknown'
+ if(!flights.length){
+  if(info){
+   const [carriers,...extra]=info
+   add(body,'strong',carriers.join(' · '))
+   add(body,'small',extra.filter(Boolean).join(' · '))
+  }
+  add(body,'p',loading?'Checking schedules…':'Weekday schedule unavailable. Check the route timetable below.')
+  return
+ }
+ if(!shown.length)add(body,'p','No listed departures on '+Week.full[day]+'.')
+ if(day>=0&&unknown)add(body,'small',unknown+' entries have unspecified days. See All.')
+ for(const f of shown){
+  const card=add(body,'div','')
+  card.className='flight'
+  add(card,'strong',f.time.replace(/\s*→\s*/,' → ').replace(/\s*\+1/,' +1'))
+  add(card,'span',f.carrier)
+  add(card,'small',f.aircraft)
+  if(f.days){
+   const strip=add(card,'div','')
+   strip.className='strip'
+   strip.setAttribute('aria-label',f.pattern)
+   strip.setAttribute('role','img')
+   Week.labels.forEach((name,i)=>{
+    const chip=add(strip,'span',name)
+    if(f.days.includes(i))chip.className=day===i?'runs picked':'runs'
+   })
+  }else add(card,'small',f.pattern||'Operating days unknown')
+  if(f.season)add(card,'small',f.season).className='season'
+  if(overlap!=null&&(!f.known||overlap<f.begin||overlap>f.end)){
+   add(card,'small',f.known?'Outside the first shared date':'Dates unconfirmed').className='season'
+  }
+ }
+ add(body,'small',[stamp,loading?'Refreshing…':''].filter(Boolean).join(' · '))
 }
 function select(k){
  clearPreview()
@@ -225,26 +245,75 @@ function select(k){
  $('#destName').textContent=A[k].city+' · '+k
  $('#details .hero small').textContent=A[k].name+' · '+A[k].country
  $('#details button').onclick=()=>details.close()
- for(const o of orig){
+ details.style.setProperty('--cols',orig.length)
+ const controls=add(details,'div','')
+ controls.className='comparison'
+ const summary=add(controls,'div','')
+ summary.setAttribute('aria-live','polite')
+ const days=add(controls,'div','')
+ days.className='days'
+ const grid=add(details,'div','')
+ grid.className='columns'
+ grid.tabIndex=0
+ let selected=-1
+ const routes=orig.map(o=>{
   const pair=o+'-'+k
-  const article=add(details,'article','')
-  add(article,'h3',A[o].city+' ('+o+') to '+k+' · '+A[o].to[k].toLocaleString('en')+' km')
+  const article=add(grid,'article','')
+  const head=add(article,'div','')
+  head.className='columnHead'
+  const title=add(head,'h3',A[o].city+' ')
+  add(title,'em',o)
+  title.title=A[o].name
+  const sub=add(head,'small',A[o].to[k].toLocaleString('en')+' km · ')
+  const count=add(sub,'span','')
+  const body=add(article,'div','')
+  const saved=typeof savedFlights!=='undefined'&&savedFlights[pair]
   const info=typeof summaries!=='undefined'&&summaries[o]?.[k]
-  if(info){
-   const [carriers,freq,when,tag]=info
-   add(article,'p',carriers.join(' · '))
-   add(article,'small',[freq,when,tag].filter(Boolean).join(' · '))
-  }
-  if(typeof flightNumbers!=='undefined'&&flightNumbers[pair])add(article,'p',(flightNumbers[pair].length===1?'Sample flight number · ':'Sample flight numbers · ')+flightNumbers[pair].join(', '))
+  let samples
+  if(typeof flightNumbers!=='undefined'&&flightNumbers[pair])samples=add(article,'p','Sample numbers · '+flightNumbers[pair].join(', '))
   const url='https://whatflieswhere.com/from/'+o.toLowerCase()+'/to/'+k.toLowerCase()
-  timetable(o,k,add(article,'div',''),url)
   if(liveEnabled)liveLookup(article,pair)
   const nav=add(article,'nav','')
-  link(nav,'Check flight numbers','https://www.directflights.com/'+pair)
-  link(nav,'Route timetable',url)
+  link(nav,'Flight numbers','https://www.directflights.com/'+pair)
+  link(nav,'Timetable',url)
+  return {o,k,url,count,body,info,samples,loading:true,flights:saved?saved.map(Week.flight):[],stamp:saved?'Saved December 2026':''}
+ })
+ const buttons=['All',...Week.labels].map((name,i)=>{
+  const button=add(days,'button',name)
+  add(button,'span','')
+  button.onclick=()=>{
+   selected=i-1
+   grid.scrollTop=0
+   update()
+  }
+  return button
+ })
+ function update(){
+  if(!grid.isConnected)return
+  const week=Week.labels.map((_,i)=>Week.compare(routes,i))
+  const common=Week.labels.filter((_,i)=>week[i].first!==null)
+  const loading=routes.some(r=>r.loading)
+  const match=week[selected]
+  const prefix=routes.length>1?'Shared departures':'Departure days'
+  if(loading)summary.textContent='Checking schedules · '+routes.filter(r=>!r.loading).length+' of '+routes.length+' airports'
+  else if(match){
+   const day=Week.full[selected]
+   const date=match.first===null?'':new Date(match.first).toLocaleDateString('en-GB',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric'})
+   summary.textContent=day+' · '+(date?(routes.length>1?'All airports · First overlap ':'Next scheduled date ')+date:match.incomplete?'Incomplete weekday data':routes.length>1?'No shared departure listed':'No departure listed')
+  }else summary.textContent=prefix+' · '+(common.length===7?'Every day':common.join(', ')||(week[0].incomplete?'Incomplete weekday data':'None listed'))
+  buttons.forEach((button,i)=>{
+   const m=week[i-1]
+   button.classList.toggle('shared',!!m&&m.first!==null)
+   button.setAttribute('aria-pressed',String(i===selected+1))
+   button.lastChild.textContent=!m?'Days':loading?'…':m.incomplete&&m.first===null?'?':m.count+'/'+routes.length
+   button.title=!m?'All departures':Week.full[i-1]+' · '+(loading?'Checking schedules':m.incomplete&&!m.first?'Incomplete schedules':m.count+' of '+routes.length+' airports on the same day')
+  })
+  routes.forEach(route=>drawColumn(route,selected,loading?null:match?.first))
  }
- add(details,'footer','Times are local to each airport. +1 means next day. Any saved summaries and sample numbers are from December 2026. WhatFliesWhere timetables and Directflights numbers vary by date. Confirm with the airline.')
- details.showModal();details.scrollTop=0
+ add(details,'footer','Counts show airports with overlapping departures. Times are local. +1 means next day. Confirm dates with the airline.')
+ update()
+ details.showModal()
+ routes.forEach(route=>loadRoute(route,update))
 }
 details.onclick=e=>{const r=details.getBoundingClientRect();if(e.target===details&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))details.close()}
 const canvas=$('canvas'),c=canvas.getContext('2d'),proj=d3.geoOrthographic().precision(.45),path=d3.geoPath(proj,c),grid=d3.geoGraticule().step([15,15])()
