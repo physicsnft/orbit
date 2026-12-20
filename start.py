@@ -27,6 +27,19 @@ def current_flights(origin, destination, key):
     return rows
 
 
+def timetable(origin, destination=None):
+    """Fetch only the provider's public airport or route page, never a user URL."""
+    url = 'https://whatflieswhere.com/from/' + origin.lower()
+    if destination:
+        url += '/to/' + destination.lower()
+    request = Request(url, headers={'User-Agent': 'Orbit local flight explorer/1.0'})
+    with urlopen(request, timeout=9) as response:
+        html = response.read(2_000_000).decode('utf-8')
+        overview = response.geturl().rstrip('/') == url.split('/to/')[0]
+    # Return JSON so the remote HTML is never served as a local web page.
+    return {'html': html, 'overview': overview}
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(PUBLIC), **kwargs)
@@ -42,8 +55,18 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/config":
-            return self.send_json({"live": bool(os.getenv("AVIATIONSTACK_KEY")),
+            return self.send_json({"timetables": True, "live": bool(os.getenv("AVIATIONSTACK_KEY")),
                                    "saved": (PUBLIC / "details.js").is_file()})
+        match = re.fullmatch(r"/api/timetable/([A-Z]{3})(?:-([A-Z]{3}))?", self.path)
+        if match:
+            hosts = {f"{name}:{self.server.server_port}" for name in ("127.0.0.1", "localhost")}
+            if self.headers.get("Host") not in hosts or self.headers.get("X-Orbit") != "schedule":
+                return self.send_json({}, 403)
+            try:
+                result = timetable(*match.groups())
+            except (OSError, ValueError):
+                return self.send_json({}, 502)
+            return self.send_json(result)
         super().do_GET()
 
     def do_POST(self):

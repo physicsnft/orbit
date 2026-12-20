@@ -28,7 +28,7 @@ If the port is busy, run `python3 start.py --port 9000` and open [port 9000](htt
 ## Data freshness and privacy
 
 - The globe and airport search use the bundled route snapshot. **About the data** shows its date. The list includes future services and may omit routes between seasons. Flights can operate on different days.
-- Opening a destination requests the selected route pairs from [WhatFliesWhere](https://whatflieswhere.com/). Orbit reads public timetable pages and caches them in the browser tab for up to 15 minutes. Coverage depends on the provider, page format, and browser access. Use the route links to check flight numbers and timetables when details are missing.
+- Opening a destination requests the selected route pairs from [WhatFliesWhere](https://whatflieswhere.com/). Orbit requests public timetable pages through the local Python server, falls back to a direct browser request, and caches the results in the browser tab for up to 15 minutes. No API key is required for weekday comparisons. Some airport pairs have only a route summary. In that case, use **Alternative timetable**. An Aviationstack key does not fill these gaps. Use the route links to check flight numbers and timetables when details are missing.
 - Search, route matching, and the globe work offline. Detailed schedules usually need internet access. Check travel dates with the airline before booking.
 
 ### Refresh the route snapshot

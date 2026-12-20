@@ -1,17 +1,18 @@
 let liveEnabled=false
 async function configure(){
- if(location.protocol==='file:'||location.hostname!=='127.0.0.1')return
+ if(location.protocol==='file:'||!['127.0.0.1','localhost'].includes(location.hostname))return
  try{
-  const config=await (await fetch('/api/config')).json()
+  const config=await (await fetch('/api/config',{signal:AbortSignal.timeout(2500)})).json()
   liveEnabled=config.live
   if(config.saved){
    const script=document.createElement('script')
    script.src='details.js'
    document.head.append(script)
   }
+  return config.timetables
  }catch{} // Static hosting also works without the Python service.
 }
-configure()
+const localTimetables=configure()
 function liveLookup(article,pair){
  const button=add(article,'button','Check current flights')
  button.className='live'
@@ -163,13 +164,26 @@ function link(parent,label,url){
 async function page(url){
  const cached=cache.get(url)
  if(cached&&Date.now()-cached.at<900000)return cached.doc
- const response=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(7000)})
- if(!response.ok)throw Error('Unavailable')
- const html=await response.text()
+ let html,overview=false
+ const path=new URL(url).pathname
+ const pair=path.slice(6).replace('/to/','-').toUpperCase()
+ if(await localTimetables){
+  try{
+   const res=await fetch('/api/timetable/'+pair,{headers:{'X-Orbit':'schedule'},signal:AbortSignal.timeout(11000)})
+   if(res.ok)({html,overview}=await res.json())
+  }catch{} // A browser request may still work if Python cannot reach the provider.
+ }
+ if(!html){
+  const response=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(9000)})
+  if(!response.ok)throw Error('Unavailable')
+  html=await response.text()
+  overview=!new URL(response.url).pathname.includes('/to/')
+ }
  const template=document.createElement('template')
  template.innerHTML=html
  const doc=template.content
  if(cache.size>=12)cache.delete(cache.keys().next().value)
+ if(overview)cache.set(url.split('/to/')[0],{doc,at:Date.now()})
  cache.set(url,{doc,at:Date.now()})
  return doc
 }
@@ -179,7 +193,10 @@ async function loadRoute(route,update){
  try{
   const doc=await page(url)
   const rows=[...doc.querySelectorAll('.flight')].map(f=>['.who a','.times','.dy','small','.tag2'].map(sel=>read(f,sel))).filter(f=>f[0]&&f[1])
-  if(!rows.length)throw Error('No schedule')
+  if(!rows.length){
+   route.missing=!!doc.querySelector('a.cell,.updated')
+   throw Error('No schedule')
+  }
   route.flights=rows.map(Week.flight)
   route.stamp=read(doc,'.updated')||'WhatFliesWhere'
  }catch{
@@ -208,7 +225,7 @@ function drawColumn(route,day,overlap){
    add(body,'strong',carriers.join(' · '))
    add(body,'small',extra.filter(Boolean).join(' · '))
   }
-  add(body,'p',loading?'Checking schedules…':'Weekday schedule unavailable. Check the route timetable below.')
+  add(body,'p',loading?'Checking schedules…':route.missing?'The provider has no weekday breakdown for this route. Try the alternative timetable below.':'Could not load the schedule. Check your connection or try the alternative timetable below.')
   return
  }
  if(!shown.length)add(body,'p','No listed departures on '+Week.full[day]+'.')
@@ -275,7 +292,8 @@ function select(k){
   if(liveEnabled)liveLookup(article,pair)
   const nav=add(article,'nav','')
   link(nav,'Flight numbers','https://www.directflights.com/'+pair)
-  link(nav,'Timetable',url)
+  link(nav,'Alternative timetable','https://www.flightconnections.com/flights-from-'+o.toLowerCase()+'-to-'+k.toLowerCase())
+  link(nav,'WhatFliesWhere',url)
   return {o,k,url,count,body,info,samples,loading:true,flights:saved?saved.map(Week.flight):[],stamp:saved?'Saved December 2026':''}
  })
  const buttons=['All',...Week.labels].map((name,i)=>{
