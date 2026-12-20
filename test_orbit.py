@@ -39,3 +39,20 @@ class OrbitTest(TestCase):
         response.geturl = lambda: 'https://whatflieswhere.com/from/grz'
         with patch('start.urlopen', return_value=response):
             self.assertTrue(start.timetable('GRZ', 'BER')['overview'])
+
+    def test_calendar_merges_dates_without_filling_gaps(self):
+        flight = dict(dep='10:00', arr='14:00', airline='Example', number='EX 123',
+                      mask={'2027-02':'100000000000001'})
+        other = dict(flight, mask={'2027-02':'1000000000000000000001'})
+        html = '<script id="schedule-calendar-lines" type="application/json">' + json.dumps(
+            [flight, other, {}, None]) + '</script>'
+        rows = start.calendar_rows(html)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['dates'], ['2027-02-01','2027-02-15','2027-02-22'])
+        self.assertEqual(start.calendar_rows('<html>Overview</html>'), [])
+
+    def test_calendar_rejects_wrong_route(self):
+        response = io.BytesIO(b'')
+        response.geturl = lambda: 'https://zbordirect.com/en/tools/schedule/AAA/CCC'
+        with patch('start.urlopen', return_value=response):
+            self.assertEqual(start.alternative('AAA', 'BBB'), [])

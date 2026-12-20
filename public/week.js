@@ -37,19 +37,35 @@ const Week = (() => {
   const now=new Date()
   return Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())
  }
+ function dated(row,start=today()){
+  const dates=new Set(row.dates.map(d=>Date.parse(d+'T00:00:00Z')).filter(d=>d>=start).sort((a,b)=>a-b))
+  if(!dates.size)return null
+  const days=[...new Set([...dates].map(d=>(new Date(d).getUTCDay()+6)%7))].sort()
+  const carrier=[row.airline,row.number].filter(Boolean).join(' · ')
+  const time=row.departure+' → '+row.arrival
+  const pattern=days.map(i=>labels[i]).join(', ')
+  return {carrier,time,pattern,aircraft:row.duration,known:true,dates,days,begin:Math.min(...dates),end:Math.max(...dates)}
+ }
+ function operates(f,date){
+  return f.known&&f.begin<=date&&date<=f.end&&(!f.dates||f.dates.has(date))&&f.days?.includes((new Date(date).getUTCDay()+6)%7)
+ }
  function compare(routes,weekday,start=today()){
-  // Each possible overlap starts at today's date or a flight's first operating date.
+  // Include exact service dates as well as the start of each recurring schedule.
   const groups=routes.map(route=>route.flights.filter(f=>f.days?.includes(weekday)&&f.known&&f.end>=start))
   const candidates=new Set([start])
-  for(const group of groups)for(const f of group)if(f.begin>start)candidates.add(f.begin)
+  for(const group of groups)for(const f of group){
+   if(f.dates){
+    for(const date of f.dates)if(date>=start&&(new Date(date).getUTCDay()+6)%7===weekday)candidates.add(date)
+   }else if(f.begin>start)candidates.add(f.begin)
+  }
   const incomplete=routes.some(r=>!r.flights.length||r.loading||r.flights.some(f=>!f.days||!f.known))
   let first=null,count=0
   for(const from of [...candidates].sort((a,b)=>a-b)){
    const date=from+((weekday+8-new Date(from).getUTCDay())%7)*day
-   count=Math.max(count,groups.filter(group=>group.some(f=>f.begin<=date&&date<=f.end)).length)
+   count=Math.max(count,groups.filter(group=>group.some(f=>operates(f,date))).length)
    if(count===groups.length){first=date;break}
   }
   return {first,count,incomplete}
  }
- return {labels,full,flight,compare}
+ return {labels,full,flight,dated,operates,compare}
 })()

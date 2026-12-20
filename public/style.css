@@ -115,3 +115,6 @@ body:has(#details[open]){overflow:hidden}
  .days button{flex-direction:row;padding:5px 0}
  .comparison{padding:4px 12px 8px}
 }
+.flight .dates{margin-top:10px;font-size:13px;color:var(--mint)}
+.flight .dates summary{cursor:pointer}
+.flight .dates small{line-height:1.75;color:#c5d0e3}

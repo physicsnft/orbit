@@ -28,7 +28,7 @@ If the port is busy, run `python3 start.py --port 9000` and open [port 9000](htt
 ## Data freshness and privacy
 
 - The globe and airport search use the bundled route snapshot. **About the data** shows its date. The list includes future services and may omit routes between seasons. Flights can operate on different days.
-- Opening a destination requests the selected route pairs from [WhatFliesWhere](https://whatflieswhere.com/). Orbit requests public timetable pages through the local Python server, falls back to a direct browser request, and caches the results in the browser tab for up to 15 minutes. No API key is required for weekday comparisons. Some airport pairs have only a route summary. In that case, use **Alternative timetable**. An Aviationstack key does not fill these gaps. Use the route links to check flight numbers and timetables when details are missing.
+- Opening a destination requests the selected route pairs from [WhatFliesWhere](https://whatflieswhere.com/). Orbit requests public timetable pages through the local Python server, falls back to a direct browser request, and caches the results in the browser tab for up to 15 minutes. No API key is required for weekday comparisons. When the first provider returns no usable timetable, missing weekdays, or unrecognized season details, Orbit automatically checks [ZborDirect](https://zbordirect.com/en/tools/schedule) for that airport pair. Expand a departure count to see exact dates, including schedule gaps. Only dates listed in the returned calendar count toward shared departures. If neither source has a schedule, the weekday stays unknown. An Aviationstack key does not fill these gaps. Use the route links to check flight numbers and timetables when details are missing.
 - Search, route matching, and the globe work offline. Detailed schedules usually need internet access. Check travel dates with the airline before booking.
 
 ### Refresh the route snapshot
@@ -59,7 +59,7 @@ Reload the app after restarting. Each button click sends one airport pair to Avi
 
 ## Standalone HTML
 
-Run `python3 build_offline.py` to create `Orbit.html` in the project folder. Double-click it to open without a server. Rebuild after refreshing routes or editing the app. Timetable links still need a connection. The optional key-based lookup requires `start.py`.
+Run `python3 build_offline.py` to create `Orbit.html` in the project folder. Double-click it to open without a server. Rebuild after refreshing routes or editing the app. Timetable links still need a connection. Use the Python server for automatic fallback because browser restrictions can block direct requests to ZborDirect from a standalone file. The optional key-based lookup requires `start.py`.
 
 ## Repository contents
 

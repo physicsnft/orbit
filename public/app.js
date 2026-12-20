@@ -188,6 +188,34 @@ async function page(url){
  return doc
 }
 const read=(el,selector)=>el.querySelector(selector)?.textContent.trim()||''
+async function alternative(o,k){
+ const pair=o+'-'+k
+ const key='calendar:'+pair
+ const cached=cache.get(key)
+ let rows
+ if(cached&&Date.now()-cached.at<900000)rows=cached.rows
+ else{
+  const path='https://zbordirect.com/en/tools/schedule/'+o+'/'+k
+  const local=await localTimetables
+  const response=await fetch(local?'/api/calendar/'+pair:path,{
+   headers:local?{'X-Orbit':'schedule'}:{},credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(11000)
+  })
+  if(!response.ok)throw Error('Schedule unavailable')
+  if(local)rows=await response.json()
+  else{
+   const template=document.createElement('template')
+   template.innerHTML=await response.text()
+   const lines=JSON.parse(template.content.querySelector('#schedule-calendar-lines').textContent)
+   rows=lines.map(line=>({
+    airline:line.airline,number:line.number,departure:line.dep,arrival:line.arr,duration:line.dur,
+    dates:Object.entries(line.mask).flatMap(([month,mask])=>Array.from(mask,(bit,i)=>bit==='1'?month+'-'+String(i+1).padStart(2,'0'):null).filter(Boolean))
+   }))
+  }
+  if(cache.size>=12)cache.delete(cache.keys().next().value)
+  cache.set(key,{rows,at:Date.now()})
+ }
+ return rows.map(row=>Week.dated(row)).filter(Boolean)
+}
 async function loadRoute(route,update){
  const {o,k,url}=route
  try{
@@ -198,8 +226,20 @@ async function loadRoute(route,update){
    throw Error('No schedule')
   }
   route.flights=rows.map(Week.flight)
-  route.stamp=read(doc,'.updated')||'WhatFliesWhere'
+  route.stamp=['WhatFliesWhere',read(doc,'.updated')].filter(Boolean).join(' · ')
+  if(route.flights.some(f=>!f.days||!f.known)||route.flights.every(f=>f.end<Date.now()-86400000))throw Error('Incomplete schedule')
  }catch{
+  route.checkingAlternative=true
+  update()
+  try{
+   const flights=await alternative(o,k)
+   if(flights.length){
+    route.flights=flights
+    route.stamp='ZborDirect · Listed dates only'
+    route.dated=true
+    return
+   }
+  }catch{} // Keep any partial primary schedule or saved rows.
   if(!route.flights.length&&!route.info){
    try{
     const doc=await page('https://whatflieswhere.com/from/'+o.toLowerCase())
@@ -214,7 +254,7 @@ async function loadRoute(route,update){
 }
 function drawColumn(route,day,overlap){
  const {flights,body,count,info,stamp,loading}=route
- if(route.samples)route.samples.hidden=day!==-1
+ if(route.samples)route.samples.hidden=day!==-1||!!route.dated
  const shown=flights.filter(f=>day===-1||f.days?.includes(day))
  body.replaceChildren()
  const unknown=flights.filter(f=>!f.days).length
@@ -225,7 +265,7 @@ function drawColumn(route,day,overlap){
    add(body,'strong',carriers.join(' · '))
    add(body,'small',extra.filter(Boolean).join(' · '))
   }
-  add(body,'p',loading?'Checking schedules…':route.missing?'The provider has no weekday breakdown for this route. Try the alternative timetable below.':'Could not load the schedule. Check your connection or try the alternative timetable below.')
+  add(body,'p',loading?(route.checkingAlternative?'Checking ZborDirect…':'Checking schedules…'):route.missing?'No weekday schedule found with either provider. Try the timetable links below.':'Could not load the schedule. Check your connection or try the alternative timetable below.')
   return
  }
  if(!shown.length)add(body,'p','No listed departures on '+Week.full[day]+'.')
@@ -247,7 +287,15 @@ function drawColumn(route,day,overlap){
    })
   }else add(card,'small',f.pattern||'Operating days unknown')
   if(f.season)add(card,'small',f.season).className='season'
-  if(overlap!=null&&(!f.known||overlap<f.begin||overlap>f.end)){
+  if(f.dates){
+   const dates=[...f.dates].filter(d=>day<0||(new Date(d).getUTCDay()+6)%7===day)
+   const format=d=>new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
+   const list=add(card,'details','')
+   list.className='dates'
+   add(list,'summary',dates.length+' departure'+(dates.length===1?'':'s')+' · Next '+format(dates[0]))
+   add(list,'small',dates.map(format).join(' · '))
+  }
+  if(overlap!=null&&!Week.operates(f,overlap)){
    add(card,'small',f.known?'Outside the first shared date':'Dates unconfirmed').className='season'
   }
  }
@@ -294,6 +342,7 @@ function select(k){
   link(nav,'Flight numbers','https://www.directflights.com/'+pair)
   link(nav,'Alternative timetable','https://www.flightconnections.com/flights-from-'+o.toLowerCase()+'-to-'+k.toLowerCase())
   link(nav,'WhatFliesWhere',url)
+  link(nav,'ZborDirect','https://zbordirect.com/en/tools/schedule/'+o+'/'+k)
   return {o,k,url,count,body,info,samples,loading:true,flights:saved?saved.map(Week.flight):[],stamp:saved?'Saved December 2026':''}
  })
  const buttons=['All',...Week.labels].map((name,i)=>{

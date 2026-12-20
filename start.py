@@ -1,5 +1,6 @@
 """Loopback-only Orbit server with optional on-demand Aviationstack requests."""
 import argparse
+import datetime
 import json
 import os
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -40,6 +41,42 @@ def timetable(origin, destination=None):
     return {'html': html, 'overview': overview}
 
 
+def calendar_rows(html):
+    """Combine equivalent timetable entries, retaining every operating date."""
+    script = re.search(r"""<script\b[^>]*\bid=["']schedule-calendar-lines["'][^>]*>(.*?)</script>""",
+                       html, re.I | re.S)
+    if not script:
+        return []
+    groups = {}
+    for line in json.loads(script[1]):
+        if not isinstance(line, dict) or not isinstance(line.get('mask'), dict):
+            continue
+        key = tuple(str(line.get(name) or '') for name in ('airline','number','dep','arr','dur'))
+        if not key[2] or not key[3] or not any(key[:2]):
+            continue
+        for month, flags in line['mask'].items():
+            if not re.fullmatch(r'\d{4}-\d{2}', month) or not isinstance(flags, str):
+                continue
+            for day, bit in enumerate(flags[:31], 1):
+                if bit == '1':
+                    try:
+                        date = datetime.date.fromisoformat(f'{month}-{day:02d}')
+                    except ValueError:
+                        continue
+                    groups.setdefault(key, set()).add(date.isoformat())
+    return [dict(airline=a, number=n, departure=dep, arrival=arr, duration=dur, dates=sorted(dates))
+            for (a,n,dep,arr,dur), dates in sorted(groups.items(), key=lambda item:item[0][2])]
+
+
+def alternative(origin, destination):
+    url = f'https://zbordirect.com/en/tools/schedule/{origin}/{destination}'
+    request = Request(url, headers={'User-Agent': 'Orbit local flight explorer/1.0'})
+    with urlopen(request, timeout=9) as response:
+        if response.geturl().rstrip('/').upper() != url.upper():
+            return []
+        return calendar_rows(response.read(4_000_000).decode('utf-8'))
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(PUBLIC), **kwargs)
@@ -58,13 +95,14 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"timetables": True, "live": bool(os.getenv("AVIATIONSTACK_KEY")),
                                    "saved": (PUBLIC / "details.js").is_file()})
         match = re.fullmatch(r"/api/timetable/([A-Z]{3})(?:-([A-Z]{3}))?", self.path)
-        if match:
+        fallback = re.fullmatch(r"/api/calendar/([A-Z]{3})-([A-Z]{3})", self.path)
+        if match or fallback:
             hosts = {f"{name}:{self.server.server_port}" for name in ("127.0.0.1", "localhost")}
             if self.headers.get("Host") not in hosts or self.headers.get("X-Orbit") != "schedule":
                 return self.send_json({}, 403)
             try:
-                result = timetable(*match.groups())
-            except (OSError, ValueError):
+                result = alternative(*fallback.groups()) if fallback else timetable(*match.groups())
+            except (OSError, ValueError, TypeError):
                 return self.send_json({}, 502)
             return self.send_json(result)
         super().do_GET()
