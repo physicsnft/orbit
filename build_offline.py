@@ -5,6 +5,8 @@ src = root / 'public'
 def uri(path, mime):
     return 'data:' + mime + ';base64,' + base64.b64encode(path.read_bytes()).decode()
 html = (src/'index.html').read_text()
+for name, mime in [('favicon.ico', 'image/x-icon'), ('favicon.svg', 'image/svg+xml')]:
+    html = html.replace('href="' + name + '"', 'href="' + uri(src/name, mime) + '"')
 css = (src/'style.css').read_text().replace('inter.woff2', uri(src/'inter.woff2','font/woff2'))
 html = html.replace('<link rel="stylesheet" href="style.css">','<style>'+css+'</style>')
 data = json.loads((src/'data.json').read_text())
